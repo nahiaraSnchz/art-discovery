@@ -1,0 +1,28 @@
+/**
+ * @file SortSelect.css
+ * @description Estilos del selector de ordenación del catálogo.
+ */
+
+.sort-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: #9ca3af;
+  font-size: 0.85rem;
+}
+
+.sort-select select {
+  padding: 0.5rem 0.75rem;
+  font-size: 0.9rem;
+  color: #f3f4f6;
+  background-color: #1a1d24;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  outline: none;
+  cursor: pointer;
+}
+
+.sort-select select:focus {
+  border-color: rgba(229, 169, 98, 0.6);
+  box-shadow: 0 0 0 3px rgba(229, 169, 98, 0.15);
+}

@@ -1,74 +1,67 @@
 /**
  * @file WorldMap.tsx
- * @description Mapa mundi estático tipo constelación con colores por región, zoom y vista previa con imagen.
+ * @description Mapa mundi tipo constelación que representa los orígenes reales del
+ * catálogo mediante agrupación adaptativa al zoom.
+ * Mantiene la lógica HTTP y de estado fuera del lienzo de p5.js.
  * @module components/WorldMap
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import p5 from 'p5';
 import { CONTINENTS } from '@/data/worldContinents';
-import { STATIC_MAP_ARTWORKS, type MapArtwork } from '@/data/mapArtworks';
-import { YearRangeSlider } from '@/components/YearRangeSlider';
-import { isYearInRange, type YearBounds, type YearRange } from '@/utils/yearRange';
+import type { AggregatedOrigin } from '@/data/placeCoordinates';
+import {
+  clusterOriginsByZoom,
+  getClusterRadius,
+  projectLatLng,
+  type OriginCluster,
+} from '@/utils/originClusters';
+import { LEGEND_REGIONS, REGIONS } from '@/utils/regions';
 import './WorldMap.css';
 
-interface RegionStyle {
-  name: string;
-  rgb: [number, number, number];
-}
-
-function getRegionStyle(lat: number, lng: number): RegionStyle {
-  if (lng < -30) {
-    return { name: 'América', rgb: [56, 189, 248] };
-  }
-  if (lat >= 35 && lng >= -30 && lng <= 45) {
-    return { name: 'Europa', rgb: [229, 169, 98] };
-  }
-  if (lat < 35 && lng >= -25 && lng <= 55) {
-    return { name: 'África', rgb: [52, 211, 153] };
-  }
-  if (lat < -10 && lng > 105) {
-    return { name: 'Oceanía', rgb: [167, 139, 250] };
-  }
-  return { name: 'Asia', rgb: [251, 113, 133] };
-}
-
-const LEGEND_ITEMS: RegionStyle[] = [
-  { name: 'Europa', rgb: [229, 169, 98] },
-  { name: 'América', rgb: [56, 189, 248] },
-  { name: 'Asia', rgb: [251, 113, 133] },
-  { name: 'África', rgb: [52, 211, 153] },
-  { name: 'Oceanía', rgb: [167, 139, 250] },
-];
-
 interface WorldMapProps {
-  yearRange: YearRange;
-  onYearRangeChange: (range: YearRange) => void;
-  yearBounds: YearBounds;
+  origins: ReadonlyArray<AggregatedOrigin>;
+  selectedOriginId: string | null;
+  onSelectCluster: (cluster: OriginCluster) => void;
+  loading?: boolean;
 }
 
-export function WorldMap({ yearRange, onYearRangeChange, yearBounds }: WorldMapProps) {
+export function WorldMap({
+  origins,
+  selectedOriginId,
+  onSelectCluster,
+  loading = false,
+}: WorldMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
+  const originsRef = useRef<ReadonlyArray<AggregatedOrigin>>(origins);
+  const selectedIdRef = useRef<string | null>(selectedOriginId);
+  const onSelectRef = useRef(onSelectCluster);
 
-  const [hoveredArtwork, setHoveredArtwork] = useState<MapArtwork | null>(null);
-  const [failedImageId, setFailedImageId] = useState<string | null>(null);
-  const filteredArtworks = useMemo(
-    () => STATIC_MAP_ARTWORKS.filter((artwork) => isYearInRange(artwork.year, yearRange)),
-    [yearRange]
-  );
+  const [hoveredCluster, setHoveredCluster] = useState<OriginCluster | null>(null);
+
+  useEffect(() => {
+    originsRef.current = origins;
+  }, [origins]);
+
+  useEffect(() => {
+    selectedIdRef.current = selectedOriginId;
+  }, [selectedOriginId]);
+
+  useEffect(() => {
+    onSelectRef.current = onSelectCluster;
+  }, [onSelectCluster]);
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
-    setHoveredArtwork(null);
-
-    // 1. Limpia cualquier <canvas> residual antes de iniciar
     container.replaceChildren();
 
     let isDisposed = false;
-    let currentHoveredId: string | null = null;
+    let currentHoveredKey: string | null = null;
+    let latestClusters: OriginCluster[] = [];
+    let pressPos: { x: number; y: number } | null = null;
 
     const sketch = (p: p5) => {
       let zoom = 1;
@@ -85,26 +78,19 @@ export function WorldMap({ yearRange, onYearRangeChange, yearBounds }: WorldMapP
       const isMouseInside = () =>
         p.mouseX >= 0 && p.mouseX <= p.width && p.mouseY >= 0 && p.mouseY <= p.height;
 
-      const project = (lat: number, lng: number) => {
-        const margin = 45;
-        const x = p.map(lng, -180, 180, margin, p.width - margin);
-        const y = p.map(lat, 85, -65, margin, p.height - margin);
-        return { x, y };
-      };
-
       const drawGrid = () => {
         p.stroke(255, 255, 255, 14);
         p.strokeWeight(1 / zoom);
 
         for (let lng = -180; lng <= 180; lng += 30) {
-          const top = project(85, lng);
-          const bottom = project(-65, lng);
+          const top = projectLatLng(85, lng, p.width, p.height);
+          const bottom = projectLatLng(-65, lng, p.width, p.height);
           p.line(top.x, top.y, bottom.x, bottom.y);
         }
 
         for (let lat = -60; lat <= 60; lat += 30) {
-          const left = project(lat, -180);
-          const right = project(lat, 180);
+          const left = projectLatLng(lat, -180, p.width, p.height);
+          const right = projectLatLng(lat, 180, p.width, p.height);
           p.line(left.x, left.y, right.x, right.y);
         }
       };
@@ -117,7 +103,7 @@ export function WorldMap({ yearRange, onYearRangeChange, yearBounds }: WorldMapP
         for (const continent of CONTINENTS) {
           p.beginShape();
           for (const [lng, lat] of continent) {
-            const point = project(lat, lng);
+            const point = projectLatLng(lat, lng, p.width, p.height);
             p.vertex(point.x, point.y);
           }
           p.endShape(p.CLOSE);
@@ -132,13 +118,12 @@ export function WorldMap({ yearRange, onYearRangeChange, yearBounds }: WorldMapP
         const tooltipEl = tooltipRef.current;
         if (!tooltipEl) return;
 
-        const cardW = 245;
-        const cardH = 235;
+        const cardW = 240;
+        const cardH = 110;
         const gap = 14;
 
         const posX =
           screenX + cardW + gap > p.width ? Math.max(10, screenX - cardW - gap) : screenX + gap;
-
         const posY = p.constrain(screenY - cardH / 2, 10, Math.max(10, p.height - cardH - 34));
 
         tooltipEl.style.transform = `translate(${Math.round(posX)}px, ${Math.round(posY)}px)`;
@@ -156,7 +141,7 @@ export function WorldMap({ yearRange, onYearRangeChange, yearBounds }: WorldMapP
         let cursorX = 20;
         const y = p.height - 18;
 
-        for (const item of LEGEND_ITEMS) {
+        for (const item of LEGEND_REGIONS) {
           p.fill(item.rgb[0], item.rgb[1], item.rgb[2]);
           p.circle(cursorX, y - 3, 7);
 
@@ -167,16 +152,32 @@ export function WorldMap({ yearRange, onYearRangeChange, yearBounds }: WorldMapP
 
         const zoomHint =
           zoom > 1
-            ? `Zoom ${zoom.toFixed(1)}x · Doble clic para centrar`
-            : 'Rueda: zoom · Arrastrar: mover';
+            ? `Zoom ${zoom.toFixed(1)}x · Clic en un nodo: explorar · Doble clic: centrar`
+            : 'Clic en un nodo: explorar · Rueda: zoom · Arrastrar: mover';
         p.fill(120, 128, 140);
         p.textAlign(p.RIGHT, p.BASELINE);
         p.text(zoomHint, p.width - 20, y);
         p.textAlign(p.LEFT, p.BASELINE);
       };
 
+      const findHoveredCluster = (
+        clusters: ReadonlyArray<OriginCluster>,
+        worldX: number,
+        worldY: number
+      ): OriginCluster | null => {
+        const sizeScale = Math.pow(zoom, 0.65);
+        // Comprobamos primero los más pequeños/encima para facilitar su selección al hacer zoom
+        for (let i = clusters.length - 1; i >= 0; i--) {
+          const cluster = clusters[i];
+          const hitRadius = Math.max(getClusterRadius(cluster.count, zoom) * 1.9, 9 / sizeScale);
+          if (p.dist(worldX, worldY, cluster.x, cluster.y) <= hitRadius) {
+            return cluster;
+          }
+        }
+        return null;
+      };
+
       p.setup = () => {
-        // 2. Evita crear un segundo lienzo si React desmontó la instancia durante StrictMode
         if (isDisposed) {
           p.remove();
           return;
@@ -196,10 +197,12 @@ export function WorldMap({ yearRange, onYearRangeChange, yearBounds }: WorldMapP
 
         const worldMouseX = (p.mouseX - offsetX) / zoom;
         const worldMouseY = (p.mouseY - offsetY) / zoom;
+        const clusters = clusterOriginsByZoom(originsRef.current, p.width, p.height, zoom);
+        latestClusters = clusters;
 
-        let hoveredArt: MapArtwork | null = null;
-        let hoveredScreenPos: { x: number; y: number } | null = null;
-        let hoveredRgb: [number, number, number] = [229, 169, 98];
+        const hovered = isMouseInside()
+          ? findHoveredCluster(clusters, worldMouseX, worldMouseY)
+          : null;
 
         p.push();
         p.translate(offsetX, offsetY);
@@ -208,84 +211,100 @@ export function WorldMap({ yearRange, onYearRangeChange, yearBounds }: WorldMapP
         drawGrid();
         drawContinents();
 
-        const projected = filteredArtworks.map((art) => ({
-          art,
-          region: getRegionStyle(art.lat, art.lng),
-          ...project(art.lat, art.lng),
-        }));
-
         // 1. Líneas de constelación por región
         p.strokeWeight(0.9 / zoom);
-        for (let i = 0; i < projected.length; i++) {
-          const current = projected[i];
-          const nearest = projected
-            .filter((other, idx) => idx !== i && other.region.name === current.region.name)
+        for (let i = 0; i < clusters.length; i++) {
+          const current = clusters[i];
+          const rgb = REGIONS[current.region].rgb;
+          const nearest = clusters
+            .filter((other, idx) => idx !== i && other.region === current.region)
             .map((other) => ({
               other,
               dist: p.dist(current.x, current.y, other.x, other.y),
             }))
-            .filter((item) => item.dist < 135)
+            .filter((item) => item.dist < 140)
             .sort((a, b) => a.dist - b.dist)
             .slice(0, 2);
 
-          p.stroke(current.region.rgb[0], current.region.rgb[1], current.region.rgb[2], 38);
+          p.stroke(rgb[0], rgb[1], rgb[2], 36);
           for (const { other } of nearest) {
             p.line(current.x, current.y, other.x, other.y);
           }
         }
 
-        // 2. Nodos luminosos
-        const sizeScale = Math.pow(zoom, 0.65);
+        // 2. Nodos agrupados por origen (tamaño proporcional al total de obras)
+        for (const cluster of clusters) {
+          const isHovered = hovered?.id === cluster.id;
+          const isSelected = selectedIdRef.current === cluster.id;
+          const active = isHovered || isSelected;
+          const [r, g, b] = REGIONS[cluster.region].rgb;
+          const core = getClusterRadius(cluster.count, zoom);
 
-        for (const { art, region, x, y } of projected) {
-          const hitRadius = 9 / sizeScale;
-          const isHovered = isMouseInside() && p.dist(worldMouseX, worldMouseY, x, y) < hitRadius;
-
-          if (isHovered) {
-            hoveredArt = art;
-            hoveredScreenPos = {
-              x: x * zoom + offsetX,
-              y: y * zoom + offsetY,
-            };
-            hoveredRgb = region.rgb;
-          }
-
-          const [r, g, b] = region.rgb;
           p.noStroke();
+          p.fill(r, g, b, active ? 75 : 24);
+          p.circle(cluster.x, cluster.y, core * (active ? 3.4 : 2.5));
 
-          p.fill(r, g, b, isHovered ? 70 : 22);
-          p.circle(x, y, (isHovered ? 18 : 10) / sizeScale);
+          p.fill(r, g, b, active ? 160 : 68);
+          p.circle(cluster.x, cluster.y, core * (active ? 2.1 : 1.55));
 
-          p.fill(r, g, b, isHovered ? 150 : 60);
-          p.circle(x, y, (isHovered ? 10 : 6) / sizeScale);
-
-          if (isHovered) {
-            p.fill(255, 255, 255);
-          } else {
-            p.fill(r, g, b);
+          if (isSelected) {
+            p.noFill();
+            p.stroke(255, 255, 255, 210);
+            p.strokeWeight(1.4 / zoom);
+            p.circle(cluster.x, cluster.y, core * 2.5);
+            p.noStroke();
           }
-          p.circle(x, y, (isHovered ? 5.5 : 3.4) / sizeScale);
+
+          p.fill(active ? 255 : r, active ? 255 : g, active ? 255 : b);
+          p.circle(cluster.x, cluster.y, core * (active ? 1.15 : 1));
         }
 
         p.pop();
 
         drawHUD();
 
-        if (hoveredArt && hoveredScreenPos) {
+        if (hovered) {
           p.cursor('pointer');
-          updateTooltipPosition(hoveredScreenPos.x, hoveredScreenPos.y, hoveredRgb);
+          const screenX = hovered.x * zoom + offsetX;
+          const screenY = hovered.y * zoom + offsetY;
+          updateTooltipPosition(screenX, screenY, REGIONS[hovered.region].rgb);
 
-          if (currentHoveredId !== hoveredArt.id) {
-            currentHoveredId = hoveredArt.id;
-            setHoveredArtwork(hoveredArt);
+          const hoverKey = `${hovered.id}:${hovered.count}:${hovered.originCount}`;
+          if (currentHoveredKey !== hoverKey) {
+            currentHoveredKey = hoverKey;
+            setHoveredCluster(hovered);
           }
         } else {
           p.cursor(zoom > 1 ? 'grab' : 'default');
-
-          if (currentHoveredId !== null) {
-            currentHoveredId = null;
-            setHoveredArtwork(null);
+          if (currentHoveredKey !== null) {
+            currentHoveredKey = null;
+            setHoveredCluster(null);
           }
+        }
+      };
+
+      p.mousePressed = () => {
+        if (!isMouseInside()) {
+          pressPos = null;
+          return;
+        }
+        pressPos = { x: p.mouseX, y: p.mouseY };
+      };
+
+      p.mouseReleased = () => {
+        if (!pressPos || !isMouseInside()) {
+          pressPos = null;
+          return;
+        }
+        const moved = p.dist(pressPos.x, pressPos.y, p.mouseX, p.mouseY);
+        pressPos = null;
+        if (moved >= 5) return;
+
+        const worldX = (p.mouseX - offsetX) / zoom;
+        const worldY = (p.mouseY - offsetY) / zoom;
+        const clicked = findHoveredCluster(latestClusters, worldX, worldY);
+        if (clicked) {
+          onSelectRef.current(clicked);
         }
       };
 
@@ -334,55 +353,39 @@ export function WorldMap({ yearRange, onYearRangeChange, yearBounds }: WorldMapP
     const p5Instance = new p5(sketch, container);
 
     return () => {
-      // 3. Marca el efecto como desmontado y vacía el contenedor DOM por completo
       isDisposed = true;
       p5Instance.remove();
       container.replaceChildren();
     };
-  }, [filteredArtworks]);
-
-  const showImage = Boolean(hoveredArtwork?.image && failedImageId !== hoveredArtwork.id);
+  }, []);
 
   return (
-    <section className="world-map" aria-label="Mapa mundi de obras artísticas">
-      <div className="world-map__controls">
-        <YearRangeSlider
-          bounds={yearBounds}
-          value={yearRange}
-          onChange={onYearRangeChange}
-          idPrefix="map-year"
-        />
-      </div>
-      <div ref={containerRef} className="world-map__canvas" />
+    <div className="world-map">
+      <div
+        ref={containerRef}
+        className={`world-map__canvas ${loading ? 'world-map__canvas--loading' : ''}`}
+      />
 
       <aside
         ref={tooltipRef}
-        className={`world-map__tooltip ${hoveredArtwork ? 'world-map__tooltip--visible' : ''}`}
+        className={`world-map__tooltip ${hoveredCluster ? 'world-map__tooltip--visible' : ''}`}
         aria-live="polite"
       >
-        {hoveredArtwork && (
-          <>
-            {showImage && (
-              <div className="world-map__tooltip-media">
-                <img
-                  src={hoveredArtwork.image}
-                  alt={hoveredArtwork.title}
-                  className="world-map__tooltip-image"
-                  onError={() => setFailedImageId(hoveredArtwork.id)}
-                />
-              </div>
-            )}
-
-            <div className="world-map__tooltip-body">
-              <h3 className="world-map__tooltip-title">{hoveredArtwork.title}</h3>
-              <p className="world-map__tooltip-artist">{hoveredArtwork.artist}</p>
-              <p className="world-map__tooltip-meta">
-                {hoveredArtwork.place} · {hoveredArtwork.year}
-              </p>
-            </div>
-          </>
+        {hoveredCluster && (
+          <div className="world-map__tooltip-body">
+            <span className="world-map__tooltip-region">{REGIONS[hoveredCluster.region].name}</span>
+            <h3 className="world-map__tooltip-title">{hoveredCluster.label}</h3>
+            <p className="world-map__tooltip-count">
+              {hoveredCluster.count.toLocaleString('es-ES')}{' '}
+              {hoveredCluster.count === 1 ? 'obra' : 'obras'}
+            </p>
+            <p className="world-map__tooltip-hint">
+              Haz clic para explorar
+              {hoveredCluster.originCount > 1 ? ' · Zoom para separar' : ''}
+            </p>
+          </div>
         )}
       </aside>
-    </section>
+    </div>
   );
 }

@@ -111,7 +111,7 @@ src/
 ├── hooks/
 │   └── useDebounce.ts       # Hook reactivo para retrasar peticiones al escribir (450ms)
 ├── services/
-│   └── artService.ts        # Adaptador HTTP (fetchArtworks, searchArtworks y mapper de dominio)
+│   └── artService.ts        # Adaptador HTTP (fetchCatalog, fetchCatalogYearBounds y mapper de dominio)
 ├── types/
 │   └── artwork.ts           # Interfaces TypeScript (Artwork, ArtworkPagination)
 ├── App.tsx                  # Orquestador: vista principal, paginación y gestión de estados

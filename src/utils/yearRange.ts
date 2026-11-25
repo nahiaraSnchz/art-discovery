@@ -1,11 +1,45 @@
+/**
+ * @file yearRange.ts
+ * @description Utilidades compartidas por el mapa y el catálogo para filtrar obras por periodo.
+ * Ambas vistas usan exactamente la misma semántica:
+ * - Cada obra tiene un periodo de creación `[start, end]` (en el mapa start === end).
+ * - Los límites del filtro van desde el año inicial de la obra más antigua
+ *   hasta el año final de la obra más reciente.
+ * - Una obra pasa el filtro si su periodo se solapa con el rango seleccionado.
+ * - Si el rango cubre todos los límites, el filtro está inactivo y se muestran
+ *   también las obras sin fecha fiable.
+ * @module utils/yearRange
+ */
+
+/** Límites (primer y último año) disponibles en el conjunto de obras. */
 export interface YearBounds {
   min: number;
   max: number;
 }
 
+/** Rango seleccionado por el usuario en el filtro. */
 export interface YearRange {
   start: number;
   end: number;
+}
+
+/** Periodo de creación de una obra (ambos años incluidos). */
+export interface YearPeriod {
+  start: number;
+  end: number;
+}
+
+/** Fechas fuera de este intervalo se consideran erróneas (la API contiene valores corruptos). */
+export const MIN_PLAUSIBLE_YEAR = -10000;
+export const MAX_PLAUSIBLE_YEAR = new Date().getFullYear();
+
+export function isPlausibleYear(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= MIN_PLAUSIBLE_YEAR &&
+    value <= MAX_PLAUSIBLE_YEAR
+  );
 }
 
 function normalizeBounds(bounds: YearBounds): YearBounds {
@@ -15,41 +49,63 @@ function normalizeBounds(bounds: YearBounds): YearBounds {
   return { min, max };
 }
 
-export function extractYear(value: string): number | null {
-  if (!value) return null;
+/**
+ * Extrae el año de un texto. Admite números puros (incluidos negativos = a. C.)
+ * o el primer año de 4 cifras dentro de un texto como "c. 1885–90".
+ */
+export function extractYear(value: string | number | null | undefined): number | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'number') return isPlausibleYear(value) ? value : null;
 
-  const match = value.match(/\b([12]\d{3})\b/);
+  const trimmed = value.trim();
+  const numeric = /^-?\d{1,5}$/.test(trimmed) ? Number(trimmed) : null;
+  if (numeric !== null) return isPlausibleYear(numeric) ? numeric : null;
+
+  const match = trimmed.match(/\b([12]\d{3})\b/);
   if (!match) return null;
 
   const year = Number(match[1]);
-  return Number.isFinite(year) ? year : null;
+  return isPlausibleYear(year) ? year : null;
 }
 
-export function getYearBounds(values: string[], fallback: YearBounds): YearBounds {
-  const years = values
-    .map(extractYear)
-    .filter((year): year is number => year !== null);
+/**
+ * Construye un periodo válido a partir de un año inicial y final que pueden faltar
+ * o ser erróneos. Devuelve null si no hay ninguna fecha fiable.
+ */
+export function toYearPeriod(
+  start: number | null | undefined,
+  end: number | null | undefined
+): YearPeriod | null {
+  const safeStart = isPlausibleYear(start) ? start : null;
+  const safeEnd = isPlausibleYear(end) ? end : null;
 
-  if (years.length === 0) return normalizeBounds(fallback);
+  if (safeStart === null && safeEnd === null) return null;
 
-  return {
-    min: Math.min(...years),
-    max: Math.max(...years),
-  };
+  const first = safeStart ?? (safeEnd as number);
+  const last = safeEnd ?? (safeStart as number);
+
+  return { start: Math.min(first, last), end: Math.max(first, last) };
 }
 
-export function hasValidYears(values: string[]): boolean {
-  return values.some((value) => extractYear(value) !== null);
+/** Calcula los límites reales: año inicial de la obra más antigua y final de la más reciente. */
+export function getYearBoundsFromPeriods(
+  periods: ReadonlyArray<YearPeriod | null>
+): YearBounds | null {
+  let min = Infinity;
+  let max = -Infinity;
+
+  for (const period of periods) {
+    if (!period) continue;
+    min = Math.min(min, period.start);
+    max = Math.max(max, period.end);
+  }
+
+  return Number.isFinite(min) && Number.isFinite(max) ? { min, max } : null;
 }
 
-export function mergeYearBounds(first: YearBounds, second: YearBounds): YearBounds {
-  const firstBounds = normalizeBounds(first);
-  const secondBounds = normalizeBounds(second);
-
-  return normalizeBounds({
-    min: Math.min(firstBounds.min, secondBounds.min),
-    max: Math.max(firstBounds.max, secondBounds.max),
-  });
+export function getFullYearRange(bounds: YearBounds): YearRange {
+  const safeBounds = normalizeBounds(bounds);
+  return { start: safeBounds.min, end: safeBounds.max };
 }
 
 export function normalizeYearRange(range: YearRange, bounds: YearBounds): YearRange {
@@ -65,9 +121,48 @@ export function normalizeYearRange(range: YearRange, bounds: YearBounds): YearRa
   };
 }
 
-export function isYearInRange(value: string, range: YearRange): boolean {
-  const year = extractYear(value);
-  // A range cannot classify textual dates such as "s. XIX"; preserve them
-  // instead of hiding an artwork returned by the API.
-  return year === null || (year >= range.start && year <= range.end);
+/** Indica si el rango abarca todos los límites (filtro inactivo). */
+export function isFullYearRange(range: YearRange, bounds: YearBounds): boolean {
+  return range.start <= bounds.min && range.end >= bounds.max;
+}
+
+/** Comprueba si una obra pasa el filtro de periodo (criterio de solapamiento). */
+export function matchesYearRange(
+  period: YearPeriod | null,
+  range: YearRange,
+  bounds: YearBounds
+): boolean {
+  if (isFullYearRange(range, bounds)) return true;
+  if (!period) return false;
+
+  return period.end >= range.start && period.start <= range.end;
+}
+
+/**
+ * Adapta el rango seleccionado cuando cambian los límites (p. ej. nueva búsqueda):
+ * - Si el filtro estaba inactivo, pasa a cubrir los nuevos límites completos.
+ * - Si el rango anterior queda fuera de los nuevos límites, se restablece.
+ * - En otro caso se conserva, recortado a los nuevos límites.
+ */
+export function reconcileYearRange(
+  previousRange: YearRange | null,
+  previousBounds: YearBounds | null,
+  nextBounds: YearBounds
+): YearRange {
+  const fullRange = getFullYearRange(nextBounds);
+
+  if (!previousRange || !previousBounds || isFullYearRange(previousRange, previousBounds)) {
+    return fullRange;
+  }
+
+  if (previousRange.end < nextBounds.min || previousRange.start > nextBounds.max) {
+    return fullRange;
+  }
+
+  return normalizeYearRange(previousRange, nextBounds);
+}
+
+/** Formatea un año para mostrarlo (los años negativos se muestran como "a. C."). */
+export function formatYear(year: number): string {
+  return year < 0 ? `${Math.abs(year)} a. C.` : String(year);
 }
