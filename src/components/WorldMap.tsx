@@ -1,7 +1,6 @@
 /**
  * @file WorldMap.tsx
- * @description Mapa mundi tipo constelación que representa los orígenes reales del
- * catálogo mediante agrupación adaptativa al zoom.
+ * @description Mapa mundi tipo constelación con capa paleoclimática y agrupación adaptativa al zoom.
  * Mantiene la lógica HTTP y de estado fuera del lienzo de p5.js.
  * @module components/WorldMap
  */
@@ -17,19 +16,27 @@ import {
   type OriginCluster,
 } from '@/utils/originClusters';
 import { LEGEND_REGIONS, REGIONS } from '@/utils/regions';
+import { getBiomeRgb, getClimateStats } from '@/utils/climateModel';
+import type { YearRange } from '@/utils/yearRange';
 import './WorldMap.css';
 
 interface WorldMapProps {
   origins: ReadonlyArray<AggregatedOrigin>;
   selectedOriginId: string | null;
   onSelectCluster: (cluster: OriginCluster) => void;
+  yearRange?: YearRange | null;
   loading?: boolean;
+}
+
+function formatHistoricalYear(year: number): string {
+  return year < 0 ? `${Math.abs(year)} a. C.` : `${year} d. C.`;
 }
 
 export function WorldMap({
   origins,
   selectedOriginId,
   onSelectCluster,
+  yearRange = null,
   loading = false,
 }: WorldMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -37,6 +44,23 @@ export function WorldMap({
   const originsRef = useRef<ReadonlyArray<AggregatedOrigin>>(origins);
   const selectedIdRef = useRef<string | null>(selectedOriginId);
   const onSelectRef = useRef(onSelectCluster);
+
+  const [climateMode, setClimateMode] = useState<boolean>(true);
+  const climateModeRef = useRef<boolean>(climateMode);
+
+  // Permite probar cualquier año (-5000 a 3000) localmente y se resetea si cambia yearRange desde el padre
+  const [yearOverride, setYearOverride] = useState<{
+    propEnd: number | undefined;
+    year: number;
+  } | null>(null);
+
+  const propYearEnd = yearRange?.end;
+  const activeYear =
+    yearOverride && yearOverride.propEnd === propYearEnd
+      ? yearOverride.year
+      : (propYearEnd ?? 2025);
+
+  const activeYearRef = useRef<number>(activeYear);
 
   const [hoveredCluster, setHoveredCluster] = useState<OriginCluster | null>(null);
 
@@ -53,6 +77,14 @@ export function WorldMap({
   }, [onSelectCluster]);
 
   useEffect(() => {
+    activeYearRef.current = activeYear;
+  }, [activeYear]);
+
+  useEffect(() => {
+    climateModeRef.current = climateMode;
+  }, [climateMode]);
+
+  useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
@@ -67,6 +99,8 @@ export function WorldMap({
       let zoom = 1;
       let offsetX = 0;
       let offsetY = 0;
+      let climateBuffer: p5.Graphics | null = null;
+      let lastBufferKey = '';
 
       const clampOffsets = () => {
         const minX = p.width * (1 - zoom);
@@ -95,7 +129,100 @@ export function WorldMap({
         }
       };
 
+      const rebuildClimateBuffer = (year: number) => {
+        if (
+          !climateBuffer ||
+          climateBuffer.width !== p.width ||
+          climateBuffer.height !== p.height
+        ) {
+          climateBuffer?.remove();
+          climateBuffer = p.createGraphics(p.width, p.height);
+          climateBuffer.pixelDensity(1);
+        }
+
+        climateBuffer.clear();
+        const gCtx = climateBuffer.drawingContext as CanvasRenderingContext2D;
+        const stats = getClimateStats(year);
+
+        // Referencias de proyección para convertir píxeles (x, y) a coordenadas reales (lat, lng)
+        const topLeft = projectLatLng(85, -180, p.width, p.height);
+        const bottomRight = projectLatLng(-65, 180, p.width, p.height);
+
+        gCtx.save();
+        gCtx.beginPath();
+        for (const continent of CONTINENTS) {
+          continent.forEach(([lng, lat], idx) => {
+            const point = projectLatLng(lat, lng, p.width, p.height);
+            if (idx === 0) {
+              gCtx.moveTo(point.x, point.y);
+            } else {
+              gCtx.lineTo(point.x, point.y);
+            }
+          });
+          gCtx.closePath();
+        }
+        gCtx.clip();
+
+        const cellSize = 7;
+        gCtx.strokeStyle = 'rgba(13, 15, 18, 0.28)';
+        gCtx.lineWidth = 0.6;
+
+        for (let x = 0; x < p.width; x += cellSize) {
+          const centerX = x + cellSize * 0.5;
+          const lng = p.map(centerX, topLeft.x, bottomRight.x, -180, 180);
+
+          for (let y = 0; y < p.height; y += cellSize) {
+            const centerY = y + cellSize * 0.5;
+            const lat = p.map(centerY, topLeft.y, bottomRight.y, 85, -65);
+
+            const nMacro = p.noise((lng + 180) * 0.032, (85 - lat) * 0.042);
+            const nDetail = p.noise((lng + 180) * 0.11 + 40, (85 - lat) * 0.12 + 40);
+            const rawNoise = nMacro * 0.72 + nDetail * 0.28;
+            const n = Math.min(1, Math.max(0, (rawNoise - 0.28) / 0.44));
+
+            const [r, g, b] = getBiomeRgb(n, lat, lng, stats);
+
+            gCtx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+            gCtx.fillRect(x, y, cellSize, cellSize);
+            gCtx.strokeRect(x, y, cellSize, cellSize);
+          }
+        }
+
+        gCtx.restore();
+      };
+
+      const drawContinentOutlines = (strokeAlpha: number) => {
+        p.noFill();
+        p.stroke(115, 135, 160, strokeAlpha);
+        p.strokeWeight(1.2 / zoom);
+
+        for (const continent of CONTINENTS) {
+          p.beginShape();
+          for (const [lng, lat] of continent) {
+            const point = projectLatLng(lat, lng, p.width, p.height);
+            p.vertex(point.x, point.y);
+          }
+          p.endShape(p.CLOSE);
+        }
+      };
+
       const drawContinents = () => {
+        if (climateModeRef.current) {
+          const year = Math.round(activeYearRef.current);
+          const bufferKey = `${p.width}x${p.height}:${year}`;
+
+          if (!climateBuffer || lastBufferKey !== bufferKey) {
+            rebuildClimateBuffer(year);
+            lastBufferKey = bufferKey;
+          }
+
+          if (climateBuffer) {
+            p.image(climateBuffer, 0, 0);
+          }
+          drawContinentOutlines(135);
+          return;
+        }
+
         p.fill(24, 28, 36);
         p.stroke(90, 110, 140, 100);
         p.strokeWeight(1.2 / zoom);
@@ -166,7 +293,6 @@ export function WorldMap({
         worldY: number
       ): OriginCluster | null => {
         const sizeScale = Math.pow(zoom, 0.65);
-        // Comprobamos primero los más pequeños/encima para facilitar su selección al hacer zoom
         for (let i = clusters.length - 1; i >= 0; i--) {
           const cluster = clusters[i];
           const hitRadius = Math.max(getClusterRadius(cluster.count, zoom) * 1.9, 9 / sizeScale);
@@ -226,13 +352,13 @@ export function WorldMap({
             .sort((a, b) => a.dist - b.dist)
             .slice(0, 2);
 
-          p.stroke(rgb[0], rgb[1], rgb[2], 36);
+          p.stroke(rgb[0], rgb[1], rgb[2], climateModeRef.current ? 55 : 36);
           for (const { other } of nearest) {
             p.line(current.x, current.y, other.x, other.y);
           }
         }
 
-        // 2. Nodos agrupados por origen (tamaño proporcional al total de obras)
+        // 2. Nodos agrupados por origen
         for (const cluster of clusters) {
           const isHovered = hovered?.id === cluster.id;
           const isSelected = selectedIdRef.current === cluster.id;
@@ -241,10 +367,10 @@ export function WorldMap({
           const core = getClusterRadius(cluster.count, zoom);
 
           p.noStroke();
-          p.fill(r, g, b, active ? 75 : 24);
+          p.fill(r, g, b, active ? 85 : 32);
           p.circle(cluster.x, cluster.y, core * (active ? 3.4 : 2.5));
 
-          p.fill(r, g, b, active ? 160 : 68);
+          p.fill(r, g, b, active ? 175 : 85);
           p.circle(cluster.x, cluster.y, core * (active ? 2.1 : 1.55));
 
           if (isSelected) {
@@ -346,6 +472,7 @@ export function WorldMap({
         const width = container.clientWidth;
         const height = Math.round(width * 0.48);
         p.resizeCanvas(width, height);
+        lastBufferKey = '';
         clampOffsets();
       };
     };
@@ -359,8 +486,49 @@ export function WorldMap({
     };
   }, []);
 
+  const climate = getClimateStats(activeYear);
+
   return (
     <div className="world-map">
+      <div className="world-map__overlay-bar">
+        {climateMode && (
+          <div className="world-map__climate-badge" aria-live="polite">
+            <span className="world-map__climate-era">
+              {climate.eraLabel} · {formatHistoricalYear(climate.year)}
+            </span>
+            <input
+              type="range"
+              min={-5000}
+              max={3000}
+              step={25}
+              value={activeYear}
+              onChange={(e) =>
+                setYearOverride({ propEnd: propYearEnd, year: Number(e.target.value) })
+              }
+              className="world-map__climate-slider"
+              aria-label="Explorar evolución climática por año"
+            />
+            <span
+              className={`world-map__climate-temp ${
+                climate.isWarm ? 'world-map__climate-temp--warm' : ''
+              }`}
+            >
+              {climate.anomalyLabel}
+            </span>
+          </div>
+        )}
+
+        <button
+          type="button"
+          className={`world-map__mode-toggle ${
+            climateMode ? 'world-map__mode-toggle--active' : ''
+          }`}
+          onClick={() => setClimateMode((prev) => !prev)}
+        >
+          {climateMode ? 'Vista climática: ON' : 'Vista climática: OFF'}
+        </button>
+      </div>
+
       <div
         ref={containerRef}
         className={`world-map__canvas ${loading ? 'world-map__canvas--loading' : ''}`}
