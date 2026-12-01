@@ -186,6 +186,7 @@ export function MapView() {
         origins={origins}
         selectedOriginId={selectedCluster?.id ?? null}
         onSelectCluster={handleSelectCluster}
+        yearRange={effectiveRange}
         loading={aggLoading}
       />
 
