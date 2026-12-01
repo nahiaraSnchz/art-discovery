@@ -15,11 +15,11 @@ export interface RegionStyle {
 }
 
 export const REGIONS: Record<RegionId, RegionStyle> = {
-  europe: { id: 'europe', name: 'Europa', rgb: [229, 169, 98] },
-  americas: { id: 'americas', name: 'América', rgb: [56, 189, 248] },
+  europe: { id: 'europe', name: 'Europa', rgb: [96, 165, 250] },
+  americas: { id: 'americas', name: 'América', rgb: [34, 211, 238] },
   asia: { id: 'asia', name: 'Asia', rgb: [251, 113, 133] },
-  africa: { id: 'africa', name: 'África', rgb: [52, 211, 153] },
-  oceania: { id: 'oceania', name: 'Oceanía', rgb: [167, 139, 250] },
+  africa: { id: 'africa', name: 'África', rgb: [250, 204, 21] },
+  oceania: { id: 'oceania', name: 'Oceanía', rgb: [192, 132, 252] },
 };
 
 export const LEGEND_REGIONS: ReadonlyArray<RegionStyle> = [

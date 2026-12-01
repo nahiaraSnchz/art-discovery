@@ -4,6 +4,14 @@
  * @module utils/climateModel
  */
 
+import { MAX_PLAUSIBLE_YEAR } from '@/utils/yearRange';
+
+/** Formatea un año histórico para el visor climático ("a. C." o "d. C."). */
+export function formatHistoricalYear(year: number): string {
+  const rounded = Math.round(year);
+  return rounded < 0 ? `${Math.abs(rounded)} a. C.` : `${rounded} d. C.`;
+}
+
 export interface ClimateStats {
   year: number;
   /** Degradación por calentamiento global (0.0 = estable, 1.0 = extremo). */
@@ -20,11 +28,27 @@ export interface ClimateStats {
   isWarm: boolean;
 }
 
+export interface ClimateBiomeLegendItem {
+  id: 'boreal' | 'forest' | 'transition' | 'arid' | 'degraded';
+  label: string;
+  rgb: [number, number, number];
+}
+
+/** Leyenda cromática oficial de biomas para la capa climática del mapa. */
+export const CLIMATE_BIOME_LEGEND: ReadonlyArray<ClimateBiomeLegendItem> = [
+  { id: 'boreal', label: 'Bosque boreal frío', rgb: [30, 74, 72] },
+  { id: 'forest', label: 'Bosque conservado', rgb: [38, 94, 64] },
+  { id: 'transition', label: 'Transición seca', rgb: [128, 114, 54] },
+  { id: 'arid', label: 'Zona árida', rgb: [192, 104, 46] },
+  { id: 'degraded', label: 'Estrés térmico extremo', rgb: [82, 80, 86] },
+];
+
 /**
  * Calcula los parámetros climáticos globales para cualquier año entre -5000 y 3000.
  */
 export function getClimateStats(rawYear: number): ClimateStats {
   const year = Math.round(rawYear);
+  const currentMaxYear = Math.max(MAX_PLAUSIBLE_YEAR, 1851);
 
   // 1. Óptimo del Holoceno / Sáhara Verde (-5000 a -2500)
   if (year <= -2500) {
@@ -82,9 +106,9 @@ export function getClimateStats(rawYear: number): ClimateStats {
     };
   }
 
-  // 5. Calentamiento histórico (1850 a 2026)
-  if (year <= 2026) {
-    const progress = (year - 1850) / (2026 - 1850);
+  // 5. Calentamiento histórico (1850 hasta MAX_PLAUSIBLE_YEAR)
+  if (year <= currentMaxYear) {
+    const progress = (year - 1850) / (currentMaxYear - 1850);
     const curved = Math.pow(progress, 1.45);
     const anomaly = -0.1 + curved * 1.38;
     const sign = anomaly >= 0 ? '+' : '';
@@ -99,8 +123,9 @@ export function getClimateStats(rawYear: number): ClimateStats {
     };
   }
 
-  // 6. Proyección climática futura (2026 a 3000)
-  const progress = Math.min(1, (year - 2026) / (3000 - 2026));
+  // 6. Proyección climática futura (MAX_PLAUSIBLE_YEAR a 3000)
+  const futureSpan = Math.max(1, 3000 - currentMaxYear);
+  const progress = Math.min(1, (year - currentMaxYear) / futureSpan);
   const anomaly = 1.28 + progress * 3.52;
   return {
     year,

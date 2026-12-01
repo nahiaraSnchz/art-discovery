@@ -1,0 +1,238 @@
+/**
+ * @file ClimateYearSlider.css
+ * @description Estilos BEM de la línea temporal climática acotada al periodo de obras.
+ */
+
+.climate-year-slider {
+  --thumb-size: 1rem;
+  --track-height: 0.32rem;
+
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  width: 100%;
+  padding: 0.65rem 1.15rem 0.75rem;
+  background-color: #13161c;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  color: #e5e7eb;
+  font-size: 0.82rem;
+}
+
+.climate-year-slider--disabled {
+  background-color: #111419;
+}
+
+.climate-year-slider__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.climate-year-slider__title-group {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+}
+
+.climate-year-slider__label {
+  color: #9ca3af;
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.climate-year-slider__active-year {
+  min-width: 5.5rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #e5a962;
+  white-space: nowrap;
+}
+
+.climate-year-slider__badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+}
+
+.climate-year-slider__era {
+  min-width: 13.5rem;
+  padding: 0.14rem 0.65rem;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.04);
+  color: #d1d5db;
+  font-size: 0.74rem;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.climate-year-slider__anomaly {
+  min-width: 4.8rem;
+  padding: 0.14rem 0.55rem;
+  border-radius: 999px;
+  background-color: rgba(52, 211, 153, 0.12);
+  font-size: 0.74rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #34d399;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.climate-year-slider__anomaly--warm {
+  background-color: rgba(251, 146, 60, 0.14);
+  color: #fb923c;
+}
+
+.climate-year-slider__range-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.climate-year-slider__bound,
+.climate-year-slider__single-year {
+  font-size: 0.74rem;
+  color: #9ca3af;
+  white-space: nowrap;
+}
+
+.climate-year-slider__single-year {
+  color: #d1d5db;
+}
+
+.climate-year-slider__control {
+  position: relative;
+  flex: 1;
+  min-width: 120px;
+  height: var(--thumb-size);
+}
+
+.climate-year-slider__track,
+.climate-year-slider__fill {
+  position: absolute;
+  top: 50%;
+  height: var(--track-height);
+  border-radius: 999px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.climate-year-slider__track {
+  right: 0;
+  left: 0;
+  background-color: #343944;
+}
+
+.climate-year-slider__fill {
+  left: 0;
+  width: calc(
+    var(--thumb-size) / 2 + (100% - var(--thumb-size)) * var(--climate-progress, 1)
+  );
+  background-color: #e5a962;
+}
+
+.climate-year-slider--disabled .climate-year-slider__fill {
+  background-color: rgba(229, 169, 98, 0.35);
+}
+
+.climate-year-slider__input {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: var(--thumb-size);
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+.climate-year-slider__input:disabled {
+  cursor: default;
+}
+
+.climate-year-slider__input::-webkit-slider-runnable-track {
+  height: var(--thumb-size);
+  background: transparent;
+  border: none;
+}
+
+.climate-year-slider__input::-moz-range-track {
+  height: var(--thumb-size);
+  background: transparent;
+  border: none;
+}
+
+.climate-year-slider__input::-webkit-slider-thumb {
+  box-sizing: border-box;
+  width: var(--thumb-size);
+  height: var(--thumb-size);
+  margin-top: 0;
+  border: 2px solid #0d0f12;
+  border-radius: 50%;
+  background-color: #e5a962;
+  box-shadow: 0 0 0 1px rgba(229, 169, 98, 0.75);
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+.climate-year-slider__input::-moz-range-thumb {
+  box-sizing: border-box;
+  width: var(--thumb-size);
+  height: var(--thumb-size);
+  border: 2px solid #0d0f12;
+  border-radius: 50%;
+  background-color: #e5a962;
+  box-shadow: 0 0 0 1px rgba(229, 169, 98, 0.75);
+  cursor: pointer;
+}
+
+.climate-year-slider__input:disabled::-webkit-slider-thumb {
+  background-color: #6b7280;
+  box-shadow: 0 0 0 1px rgba(156, 163, 175, 0.45);
+  cursor: default;
+}
+
+.climate-year-slider__input:disabled::-moz-range-thumb {
+  background-color: #6b7280;
+  box-shadow: 0 0 0 1px rgba(156, 163, 175, 0.45);
+  cursor: default;
+}
+
+.climate-year-slider__input:focus-visible {
+  outline: none;
+}
+
+.climate-year-slider__input:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 4px rgba(229, 169, 98, 0.35);
+}
+
+.climate-year-slider__input:focus-visible::-moz-range-thumb {
+  box-shadow: 0 0 0 4px rgba(229, 169, 98, 0.35);
+}
+
+@media (max-width: 640px) {
+  .climate-year-slider {
+    padding: 0.75rem 0.9rem 0.85rem;
+  }
+
+  .climate-year-slider__active-year,
+  .climate-year-slider__era {
+    min-width: 0;
+  }
+
+  .climate-year-slider__badges {
+    gap: 0.5rem;
+  }
+
+  .climate-year-slider__range-row {
+    gap: 0.5rem;
+  }
+}
