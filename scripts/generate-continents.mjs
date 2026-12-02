@@ -6,7 +6,7 @@
  * Uso (una sola vez, fuera del bundle de la app):
  *   mkdir geo && cd geo && npm init -y
  *   npm i world-atlas@2 topojson-client world-countries polygon-clipping
- *   node generate-continents.mjs <ruta-a-art-discovery>
+ *   node ../art-discovery/scripts/generate-continents.mjs
  *
  * Salida: `src/data/continents/<id>.ts` con un único `d` por continente en el sistema
  * de coordenadas del viewBox común `0 0 360 150` (x = lng + 180, y = 85 - lat), que es
@@ -15,15 +15,17 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { feature } from 'topojson-client';
-import polygonClipping from 'polygon-clipping';
+import { fileURLToPath } from 'node:url';
 
-const require = createRequire(import.meta.url);
+const require = createRequire(path.join(process.cwd(), 'package.json'));
+const { feature } = require('topojson-client');
+const polygonClipping = require('polygon-clipping');
 const topology = JSON.parse(readFileSync(require.resolve('world-atlas/countries-50m.json'), 'utf8'));
 const countries = require('world-countries');
 
-const OUT_DIR = path.join(process.argv[2] ?? '.', 'src', 'data', 'continents');
-const PREVIEW = process.argv[3];
+const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
+const OUT_DIR = path.resolve(SCRIPT_DIR, '..', 'src', 'data', 'continents');
+const WRITE_PREVIEW = process.argv.includes('--preview');
 
 const LAT_TOP = 85;
 const LAT_BOTTOM = -65;
@@ -215,8 +217,14 @@ function simplifyRing(ring, tol) {
 const q = (n) => Math.round(n * 100);
 const fmt = (hundredths) => {
   if (hundredths === 0) return '0';
-  const s = (Math.abs(hundredths) / 100).toFixed(2).replace(/\.?0+$/, '').replace(/^0\./, '.');
-  return (hundredths < 0 ? '-' : '') + s;
+  const sign = hundredths < 0 ? '-' : '';
+  const abs = Math.abs(hundredths);
+  const intPart = Math.trunc(abs / 100);
+  const fracPart = abs % 100;
+  if (fracPart === 0) return `${sign}${intPart}`;
+  const fracStr = fracPart % 10 === 0 ? String(fracPart / 10) : String(fracPart).padStart(2, '0');
+  const intStr = intPart === 0 ? '' : String(intPart);
+  return `${sign}${intStr}.${fracStr}`;
 };
 
 function ringToPath(ring) {
@@ -277,10 +285,11 @@ for (const [region, polys] of Object.entries(buckets)) {
 }
 console.log('puntos totales:', totalPoints);
 
-if (PREVIEW) {
+if (WRITE_PREVIEW) {
   const colors = { europe: '#60a5fa', americas: '#22d3ee', asia: '#fb7185', africa: '#facc15', oceania: '#c084fc' };
   const body = Object.entries(previewPaths)
     .map(([r, d]) => `<path d="${d}" fill="${colors[r]}" fill-opacity=".55" stroke="${colors[r]}" stroke-width=".12"/>`)
     .join('');
-  writeFileSync(PREVIEW, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 150" width="2160" height="900"><rect width="360" height="150" fill="#0d0f12"/>${body}</svg>`);
+  const previewPath = path.resolve(SCRIPT_DIR, '..', 'preview.svg');
+  writeFileSync(previewPath, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 150" width="2160" height="900"><rect width="360" height="150" fill="#0d0f12"/>${body}</svg>`);
 }
