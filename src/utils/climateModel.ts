@@ -40,7 +40,7 @@ export const CLIMATE_BIOME_LEGEND: ReadonlyArray<ClimateBiomeLegendItem> = [
   { id: 'forest', label: 'Bosque conservado', rgb: [38, 94, 64] },
   { id: 'transition', label: 'Transición seca', rgb: [128, 114, 54] },
   { id: 'arid', label: 'Zona árida', rgb: [192, 104, 46] },
-  { id: 'degraded', label: 'Estrés térmico extremo', rgb: [82, 80, 86] },
+  { id: 'degraded', label: 'Estrés térmico extremo', rgb: [220, 38, 38] },
 ];
 
 /**
@@ -164,7 +164,7 @@ export function getBiomeRgb(
   // 3. Degradación extrema / urbana (independiente de los desiertos naturales)
   const degradationStress = stats.warmingSeverity * 0.9 + (0.5 - noiseValue) * 0.65;
   if (stats.warmingSeverity > 0.22 && degradationStress > 0.53) {
-    return [82, 80, 86];
+    return [220, 38, 38];
   }
 
   // 4. Índice combinado de aridez y estrés térmico
