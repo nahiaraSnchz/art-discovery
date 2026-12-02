@@ -1,0 +1,126 @@
+/**
+ * @file RegionFilterBar.css
+ * @description Estilos BEM de la barra de filtros por continente.
+ */
+
+.region-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.85rem;
+  width: 100%;
+  margin-bottom: 0.75rem;
+  padding: 0.55rem 1.15rem;
+  background-color: #13161c;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  color: #d1d5db;
+  font-size: 0.8rem;
+}
+
+.region-filter__label {
+  color: #9ca3af;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.region-filter__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.region-filter__chip {
+  --chip-rgb: 156, 163, 175;
+
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.3rem 0.75rem;
+  background-color: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  color: #6b7280;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.region-filter__chip:hover:not(:disabled) {
+  border-color: rgba(var(--chip-rgb), 0.7);
+  color: #e5e7eb;
+}
+
+.region-filter__chip:focus-visible,
+.region-filter__action:focus-visible {
+  outline: 2px solid rgba(229, 169, 98, 0.9);
+  outline-offset: 2px;
+}
+
+.region-filter__chip--active {
+  background-color: rgba(var(--chip-rgb), 0.14);
+  border-color: rgba(var(--chip-rgb), 0.75);
+  color: #f3f4f6;
+}
+
+.region-filter__chip:disabled,
+.region-filter__action:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.region-filter__dot {
+  width: 9px;
+  height: 9px;
+  border: 2px solid rgb(var(--chip-rgb));
+  border-radius: 50%;
+  background-color: transparent;
+  transition: background-color 0.15s ease;
+}
+
+.region-filter__chip--active .region-filter__dot {
+  background-color: rgb(var(--chip-rgb));
+}
+
+.region-filter__chip:not(.region-filter__chip--active) .region-filter__name {
+  text-decoration: line-through;
+  text-decoration-color: rgba(255, 255, 255, 0.25);
+}
+
+.region-filter__count {
+  color: #9ca3af;
+  font-size: 0.72rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.region-filter__actions {
+  display: flex;
+  gap: 0.4rem;
+  margin-left: auto;
+}
+
+.region-filter__action {
+  padding: 0.28rem 0.7rem;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  color: #9ca3af;
+  font: inherit;
+  font-size: 0.74rem;
+  cursor: pointer;
+}
+
+.region-filter__action:hover:not(:disabled) {
+  color: #f3f4f6;
+  border-color: rgba(255, 255, 255, 0.3);
+}
