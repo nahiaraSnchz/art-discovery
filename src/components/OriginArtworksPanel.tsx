@@ -26,6 +26,7 @@ interface OriginArtworksPanelProps {
   error?: string;
   onSortChange: (sort: CatalogSort) => void;
   onPageChange: (page: number) => void;
+  onSelectArtwork?: (artwork: Artwork) => void;
   onClose: () => void;
 }
 
@@ -39,6 +40,7 @@ export function OriginArtworksPanel({
   error,
   onSortChange,
   onPageChange,
+  onSelectArtwork,
   onClose,
 }: OriginArtworksPanelProps) {
   const region = REGIONS[cluster.region];
@@ -90,7 +92,7 @@ export function OriginArtworksPanel({
         <>
           <div className={`art-grid ${loading ? 'art-grid--stale' : ''}`} aria-busy={loading}>
             {artworks.map((artwork) => (
-              <ArtworkCard key={artwork.id} artwork={artwork} />
+              <ArtworkCard key={artwork.id} artwork={artwork} onSelect={onSelectArtwork} />
             ))}
           </div>
 

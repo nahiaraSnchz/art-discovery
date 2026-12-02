@@ -82,3 +82,36 @@
   font-size: 0.8rem;
   color: #6b7280;
 }
+
+.art-card--interactive {
+  cursor: pointer;
+}
+
+.art-card--interactive:hover {
+  border-color: rgba(229, 169, 98, 0.55);
+}
+
+.art-card--interactive:focus-visible {
+  outline: 2px solid #e5a962;
+  outline-offset: 2px;
+}
+
+.art-card__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.art-card__cta {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #e5a962;
+  opacity: 0.85;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.art-card--interactive:hover .art-card__cta {
+  opacity: 1;
+  transform: translateX(2px);
+}

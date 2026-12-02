@@ -1,16 +1,16 @@
 /**
  * @file climateLayer.ts
- * @description Motor de la capa paleoclimática. Genera y cachea el ruido y el ráster de biomas
- * (independientes de los continentes) y lo recorta con la máscara de continentes activos que
- * recibe en cada `draw`. Cambiar los continentes activos solo cambia la máscara: el clima de los
- * continentes visibles no se recalcula ni se altera. No conoce p5, React ni HTTP.
+ * @description Motor de la capa paleoclimática. Precalcula y cachea la rejilla de ruido
+ * y coordenadas geográficas, y pinta vectorialmente solo las celdas visibles en el viewport
+ * actual sobre el contexto transformado, evitando pixelados a cualquier nivel de zoom.
+ * No conoce p5, React ni HTTP.
  * @module utils/climateLayer
  */
 
 import type { MapProjection } from '@/types/map';
 import { getBiomeRgb, getClimateStats } from '@/utils/climateModel';
 
-/** Tamaño (px) de cada celda de la rejilla de biomas. */
+/** Tamaño (px en coordenadas base del mapa) de cada celda de la rejilla de biomas. */
 const CLIMATE_CELL_SIZE = 7;
 
 /** Función de ruido 2D normalizada en [0, 1] (p. ej. `p5.noise`). */
@@ -27,7 +27,7 @@ export interface ClimateDrawParams {
 export interface ClimateLayer {
   /** Pinta el clima recortado por `mask` sobre `ctx` (respeta la transformación activa de `ctx`). */
   draw(ctx: CanvasRenderingContext2D, params: ClimateDrawParams): void;
-  /** Libera ráster y cachés. */
+  /** Libera cachés. */
   dispose(): void;
 }
 
@@ -73,36 +73,34 @@ function buildNoiseGrid(projection: MapProjection, noise: NoiseFn): NoiseGrid {
   return { width, height, cols, rows, noise: values, lngByCol, latByRow };
 }
 
-function paintBiomeRaster(canvas: HTMLCanvasElement, grid: NoiseGrid, year: number): void {
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
+/**
+ * Calcula el rango de columnas y filas visibles en el viewport a partir de la matriz 2D activa.
+ */
+function getVisibleCellBounds(
+  ctx: CanvasRenderingContext2D,
+  grid: NoiseGrid
+): { startCol: number; endCol: number; startRow: number; endRow: number; zoomScale: number } {
+  const transform = ctx.getTransform();
+  const dpr = ctx.canvas.width > 0 && grid.width > 0 ? ctx.canvas.width / grid.width : 1;
+  const zoomScale = Math.max(0.01, transform.a / dpr);
 
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  const stats = getClimateStats(year);
+  // Convertimos las esquinas del canvas físico a coordenadas del mundo del mapa
+  const inv = transform.inverse();
+  const topLeft = inv.transformPoint(new DOMPoint(0, 0));
+  const bottomRight = inv.transformPoint(new DOMPoint(ctx.canvas.width, ctx.canvas.height));
 
-  ctx.strokeStyle = 'rgba(13, 15, 18, 0.28)';
-  ctx.lineWidth = 0.6;
+  const minX = Math.min(topLeft.x, bottomRight.x);
+  const maxX = Math.max(topLeft.x, bottomRight.x);
+  const minY = Math.min(topLeft.y, bottomRight.y);
+  const maxY = Math.max(topLeft.y, bottomRight.y);
 
-  let lastColorKey = -1;
-
-  for (let col = 0; col < grid.cols; col++) {
-    const x = col * CLIMATE_CELL_SIZE;
-    const lng = grid.lngByCol[col];
-    const colOffset = col * grid.rows;
-
-    for (let row = 0; row < grid.rows; row++) {
-      const y = row * CLIMATE_CELL_SIZE;
-      const [r, g, b] = getBiomeRgb(grid.noise[colOffset + row], grid.latByRow[row], lng, stats);
-      const colorKey = (r << 16) | (g << 8) | b;
-      if (colorKey !== lastColorKey) {
-        ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
-        lastColorKey = colorKey;
-      }
-
-      ctx.fillRect(x, y, CLIMATE_CELL_SIZE, CLIMATE_CELL_SIZE);
-      ctx.strokeRect(x, y, CLIMATE_CELL_SIZE, CLIMATE_CELL_SIZE);
-    }
-  }
+  return {
+    startCol: Math.max(0, Math.floor(minX / CLIMATE_CELL_SIZE)),
+    endCol: Math.min(grid.cols, Math.ceil(maxX / CLIMATE_CELL_SIZE)),
+    startRow: Math.max(0, Math.floor(minY / CLIMATE_CELL_SIZE)),
+    endRow: Math.min(grid.rows, Math.ceil(maxY / CLIMATE_CELL_SIZE)),
+    zoomScale,
+  };
 }
 
 /**
@@ -111,47 +109,62 @@ function paintBiomeRaster(canvas: HTMLCanvasElement, grid: NoiseGrid, year: numb
  */
 export function createClimateLayer(noise: NoiseFn): ClimateLayer {
   let grid: NoiseGrid | null = null;
-  let raster: HTMLCanvasElement | null = null;
-  let rasterKey = '';
 
-  const ensureRaster = (projection: MapProjection, year: number): HTMLCanvasElement => {
+  const ensureGrid = (projection: MapProjection): NoiseGrid => {
     const { width, height } = projection;
-    const roundedYear = Math.round(year);
-
     if (!grid || grid.width !== width || grid.height !== height) {
       grid = buildNoiseGrid(projection, noise);
-      rasterKey = '';
     }
-
-    if (!raster) raster = document.createElement('canvas');
-    if (raster.width !== width || raster.height !== height) {
-      raster.width = width;
-      raster.height = height;
-      rasterKey = '';
-    }
-
-    const key = `${width}x${height}:${roundedYear}`;
-    if (key !== rasterKey) {
-      paintBiomeRaster(raster, grid, roundedYear);
-      rasterKey = key;
-    }
-    return raster;
+    return grid;
   };
 
   return {
     draw(ctx, { projection, year, mask }) {
       if (projection.width <= 0 || projection.height <= 0) return;
-      const source = ensureRaster(projection, year);
+
+      const currentGrid = ensureGrid(projection);
+      const stats = getClimateStats(Math.round(year));
+      const { startCol, endCol, startRow, endRow, zoomScale } = getVisibleCellBounds(
+        ctx,
+        currentGrid
+      );
 
       ctx.save();
       ctx.clip(mask);
-      ctx.drawImage(source, 0, 0, projection.width, projection.height);
+
+      ctx.strokeStyle = 'rgba(13, 15, 18, 0.28)';
+      ctx.lineWidth = 0.6 / zoomScale;
+
+      let lastColorKey = -1;
+
+      for (let col = startCol; col < endCol; col++) {
+        const x = col * CLIMATE_CELL_SIZE;
+        const lng = currentGrid.lngByCol[col];
+        const colOffset = col * currentGrid.rows;
+
+        for (let row = startRow; row < endRow; row++) {
+          const y = row * CLIMATE_CELL_SIZE;
+          const [r, g, b] = getBiomeRgb(
+            currentGrid.noise[colOffset + row],
+            currentGrid.latByRow[row],
+            lng,
+            stats
+          );
+          const colorKey = (r << 16) | (g << 8) | b;
+          if (colorKey !== lastColorKey) {
+            ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+            lastColorKey = colorKey;
+          }
+
+          ctx.fillRect(x, y, CLIMATE_CELL_SIZE, CLIMATE_CELL_SIZE);
+          ctx.strokeRect(x, y, CLIMATE_CELL_SIZE, CLIMATE_CELL_SIZE);
+        }
+      }
+
       ctx.restore();
     },
     dispose() {
       grid = null;
-      raster = null;
-      rasterKey = '';
     },
   };
 }
