@@ -1,22 +1,20 @@
 /**
  * @file originClusters.ts
- * @description Proyección geográfica y agrupación espacial adaptativa al zoom.
- * Cuando la vista está alejada, fusiona orígenes cercanos que se solaparían en pantalla;
- * al hacer zoom, los separa progresivamente para revelar ciudades y regiones concretas.
+ * @description Agrupación espacial adaptativa al zoom. Cuando la vista está alejada, fusiona
+ * orígenes cercanos de la misma región que se solaparían en pantalla; al hacer zoom, los separa
+ * progresivamente para revelar ciudades y regiones concretas. La proyección se inyecta
+ * (`MapProjection`), de modo que los nodos comparten mapeo con siluetas y clima.
  * @module utils/originClusters
  */
 
 import type { AggregatedOrigin } from '@/data/placeCoordinates';
+import type { MapProjection } from '@/types/map';
 import type { RegionId } from '@/utils/regions';
-
-export interface MapPoint {
-  x: number;
-  y: number;
-}
 
 export interface OriginCluster {
   id: string;
   label: string;
+  /** Región única del nodo: solo se fusionan orígenes de la misma región. */
   region: RegionId;
   count: number;
   rawKeys: string[];
@@ -27,15 +25,6 @@ export interface OriginCluster {
   y: number;
 }
 
-const MAP_MARGIN = 45;
-
-/** Proyección equirectangular coherente con las siluetas de `worldContinents.ts`. */
-export function projectLatLng(lat: number, lng: number, width: number, height: number): MapPoint {
-  const x = MAP_MARGIN + ((lng + 180) / 360) * (width - MAP_MARGIN * 2);
-  const y = MAP_MARGIN + ((85 - lat) / 150) * (height - MAP_MARGIN * 2);
-  return { x, y };
-}
-
 /**
  * Distancia mínima en píxeles de pantalla entre dos nodos antes de fusionarlos.
  * Con 11 px se mantienen separados los países europeos a zoom 1x mientras se
@@ -43,10 +32,13 @@ export function projectLatLng(lat: number, lng: number, width: number, height: n
  */
 const MERGE_DISTANCE_PX = 11;
 
+/**
+ * Agrupa orígenes por proximidad. Un nodo nunca mezcla regiones distintas, así que
+ * desactivar un continente no puede dejar nodos "huérfanos" ni obras de otra región.
+ */
 export function clusterOriginsByZoom(
   origins: ReadonlyArray<AggregatedOrigin>,
-  width: number,
-  height: number,
+  projection: MapProjection,
   zoom: number
 ): OriginCluster[] {
   const worldThreshold = MERGE_DISTANCE_PX / Math.max(zoom, 1);
@@ -55,9 +47,10 @@ export function clusterOriginsByZoom(
 
   // `origins` ya viene ordenado por `count` descendente: el nodo mayor actúa de ancla.
   for (const origin of origins) {
-    const { x, y } = projectLatLng(origin.lat, origin.lng, width, height);
+    const { x, y } = projection.project(origin.lat, origin.lng);
 
     const target = clusters.find((cluster) => {
+      if (cluster.region !== origin.region) return false;
       const dx = cluster.x - x;
       const dy = cluster.y - y;
       return dx * dx + dy * dy <= thresholdSq;
