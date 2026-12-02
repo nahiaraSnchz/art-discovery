@@ -42,7 +42,7 @@ interface ClimateNoiseCache {
   lngByCol: Float32Array;
   /** Latitud proyectada para cada fila de la rejilla. */
   latByRow: Float32Array;
-  /** Contorno combinado de continentes para recortar el búfer sin recalcular vértices. */
+  /** Contorno combinado de continentes para recortar el renderizado sin recalcular vértices. */
   continentPath: Path2D;
 }
 
@@ -145,9 +145,7 @@ export function WorldMap({
       let zoom = 1;
       let offsetX = 0;
       let offsetY = 0;
-      let climateBuffer: p5.Graphics | null = null;
       let climateNoiseCache: ClimateNoiseCache | null = null;
-      let lastBufferKey = '';
 
       const clampOffsets = () => {
         const minX = p.width * (1 - zoom);
@@ -229,38 +227,39 @@ export function WorldMap({
         return climateNoiseCache;
       };
 
-      const rebuildClimateBuffer = (year: number) => {
+      const drawClimateCellsVector = (year: number) => {
         if (p.width <= 0 || p.height <= 0) return;
 
-        if (
-          !climateBuffer ||
-          climateBuffer.width !== p.width ||
-          climateBuffer.height !== p.height
-        ) {
-          climateBuffer?.remove();
-          climateBuffer = p.createGraphics(p.width, p.height);
-          climateBuffer.pixelDensity(1);
-        }
-
         const cache = ensureClimateNoiseCache();
-        climateBuffer.clear();
-        const gCtx = climateBuffer.drawingContext as CanvasRenderingContext2D;
+        const ctx = p.drawingContext as CanvasRenderingContext2D;
         const stats = getClimateStats(year);
 
-        gCtx.save();
-        gCtx.clip(cache.continentPath);
+        // Calculamos únicamente el rango de columnas y filas visibles en el viewport actual
+        const startCol = Math.max(0, Math.floor(-offsetX / zoom / CLIMATE_CELL_SIZE));
+        const endCol = Math.min(
+          cache.cols,
+          Math.ceil((p.width - offsetX) / zoom / CLIMATE_CELL_SIZE)
+        );
+        const startRow = Math.max(0, Math.floor(-offsetY / zoom / CLIMATE_CELL_SIZE));
+        const endRow = Math.min(
+          cache.rows,
+          Math.ceil((p.height - offsetY) / zoom / CLIMATE_CELL_SIZE)
+        );
 
-        gCtx.strokeStyle = 'rgba(13, 15, 18, 0.28)';
-        gCtx.lineWidth = 0.6;
+        ctx.save();
+        ctx.clip(cache.continentPath);
+
+        ctx.strokeStyle = 'rgba(13, 15, 18, 0.28)';
+        ctx.lineWidth = 0.6 / zoom;
 
         let lastColorKey = -1;
 
-        for (let col = 0; col < cache.cols; col++) {
+        for (let col = startCol; col < endCol; col++) {
           const x = col * CLIMATE_CELL_SIZE;
           const lng = cache.lngByCol[col];
           const colOffset = col * cache.rows;
 
-          for (let row = 0; row < cache.rows; row++) {
+          for (let row = startRow; row < endRow; row++) {
             const y = row * CLIMATE_CELL_SIZE;
             const lat = cache.latByRow[row];
             const n = cache.noise[colOffset + row];
@@ -268,16 +267,16 @@ export function WorldMap({
             const [r, g, b] = getBiomeRgb(n, lat, lng, stats);
             const colorKey = (r << 16) | (g << 8) | b;
             if (colorKey !== lastColorKey) {
-              gCtx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+              ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
               lastColorKey = colorKey;
             }
 
-            gCtx.fillRect(x, y, CLIMATE_CELL_SIZE, CLIMATE_CELL_SIZE);
-            gCtx.strokeRect(x, y, CLIMATE_CELL_SIZE, CLIMATE_CELL_SIZE);
+            ctx.fillRect(x, y, CLIMATE_CELL_SIZE, CLIMATE_CELL_SIZE);
+            ctx.strokeRect(x, y, CLIMATE_CELL_SIZE, CLIMATE_CELL_SIZE);
           }
         }
 
-        gCtx.restore();
+        ctx.restore();
       };
 
       const drawContinentOutlines = (strokeAlpha: number) => {
@@ -298,16 +297,7 @@ export function WorldMap({
       const drawContinents = () => {
         if (climateModeRef.current) {
           const year = Math.round(activeYearRef.current);
-          const bufferKey = `${p.width}x${p.height}:${year}`;
-
-          if (!climateBuffer || lastBufferKey !== bufferKey) {
-            rebuildClimateBuffer(year);
-            lastBufferKey = bufferKey;
-          }
-
-          if (climateBuffer) {
-            p.image(climateBuffer, 0, 0);
-          }
+          drawClimateCellsVector(year);
           drawContinentOutlines(135);
           return;
         }
@@ -398,7 +388,6 @@ export function WorldMap({
         if (width === p.width && height === p.height) return;
         p.resizeCanvas(width, height);
         climateNoiseCache = null;
-        lastBufferKey = '';
         clampOffsets();
       };
       syncSizeRef.current = syncCanvasSize;
