@@ -8,7 +8,7 @@
  * exactamente las mismas reglas de fechas, filtrado por periodo y ordenación.
  */
 
-import type { Artwork, ArtworkPagination } from '../types/artwork';
+import type { Artwork, ArtworkDetail, ArtworkPagination } from '../types/artwork';
 import {
   MAX_PLAUSIBLE_YEAR,
   MIN_PLAUSIBLE_YEAR,
@@ -313,4 +313,89 @@ export async function fetchCatalogYearBounds(
   if (!isPlausibleYear(min) || !isPlausibleYear(max)) return null;
 
   return { min, max: Math.max(min, max) };
+}
+
+const DETAIL_FIELDS = [
+  ...ARTWORK_FIELDS,
+  'artist_display',
+  'dimensions',
+  'classification_title',
+  'style_title',
+  'department_title',
+  'credit_line',
+  'main_reference_number',
+  'gallery_title',
+  'is_public_domain',
+  'description',
+  'short_description',
+];
+
+interface ArticDetailItem extends ArticItem {
+  artist_display?: string | null;
+  dimensions?: string | null;
+  classification_title?: string | null;
+  style_title?: string | null;
+  department_title?: string | null;
+  credit_line?: string | null;
+  main_reference_number?: string | null;
+  gallery_title?: string | null;
+  is_public_domain?: boolean;
+  description?: string | null;
+  short_description?: string | null;
+}
+
+interface ArticDetailResponse {
+  data: ArticDetailItem;
+}
+
+const detailCache = new Map<string, ArtworkDetail>();
+
+/** Limpia etiquetas HTML que devuelve la API en `description` (p. ej. `<p>`, `<em>`). */
+function stripHtmlTags(raw: string | null | undefined): string | undefined {
+  if (!raw) return undefined;
+  const doc = new DOMParser().parseFromString(raw, 'text/html');
+  const cleaned = doc.body.textContent?.replace(/\s+/g, ' ').trim();
+  return cleaned || undefined;
+}
+
+function mapToArtworkDetail(item: ArticDetailItem): ArtworkDetail {
+  const base = mapToArtwork(item);
+  return {
+    ...base,
+    artistDisplay: item.artist_display ?? undefined,
+    dimensions: item.dimensions ?? undefined,
+    classification: item.classification_title ?? undefined,
+    style: item.style_title ?? undefined,
+    department: item.department_title ?? undefined,
+    creditLine: item.credit_line ?? undefined,
+    referenceNumber: item.main_reference_number ?? undefined,
+    galleryTitle: item.gallery_title ?? null,
+    isPublicDomain: Boolean(item.is_public_domain),
+    description: stripHtmlTags(item.description) ?? stripHtmlTags(item.short_description),
+    museumUrl: `https://www.artic.edu/artworks/${item.id}`,
+  };
+}
+
+/**
+ * Obtiene la ficha completa de una obra por su ID, con caché en memoria.
+ */
+export async function fetchArtworkDetail(
+  id: string | number,
+  signal?: AbortSignal
+): Promise<ArtworkDetail> {
+  const cacheKey = String(id);
+  const cached = detailCache.get(cacheKey);
+  if (cached) return cached;
+
+  const url = `${BASE_URL}/${encodeURIComponent(cacheKey)}?fields=${DETAIL_FIELDS.join(',')}`;
+  const response = await fetch(url, { signal });
+
+  if (!response.ok) {
+    throw new Error(`No se pudo cargar el detalle de la obra (${response.status})`);
+  }
+
+  const payload = (await response.json()) as ArticDetailResponse;
+  const detail = mapToArtworkDetail(payload.data);
+  detailCache.set(cacheKey, detail);
+  return detail;
 }

@@ -9,30 +9,39 @@ import './ArtworkCard.css';
 
 interface ArtworkCardProps {
   artwork: Artwork;
+  onSelect?: (artwork: Artwork) => void;
 }
 
-export const ArtworkCard: React.FC<ArtworkCardProps> = ({ artwork }) => {
-  // Estado local para manejar 'graceful degradation' (degradación elegante):
-  // Si la URL de la imagen existe pero falla al descargarse (ej. 404 en el CDN),
-  // cambiamos este booleano a true para mostrar el placeholder en lugar de un icono roto.
+export const ArtworkCard: React.FC<ArtworkCardProps> = ({ artwork, onSelect }) => {
   const [imgError, setImgError] = useState(false);
 
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
+    if (!onSelect) return;
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      onSelect(artwork);
+    }
+  };
+
   return (
-    <article className="art-card">
+    <article
+      className={`art-card ${onSelect ? 'art-card--interactive' : ''}`}
+      onClick={onSelect ? () => onSelect(artwork) : undefined}
+      onKeyDown={handleKeyDown}
+      role={onSelect ? 'button' : undefined}
+      tabIndex={onSelect ? 0 : undefined}
+      aria-label={onSelect ? `Ver detalles de ${artwork.title}` : undefined}
+    >
       <div className="art-card__media">
-        {/* Renderizado condicional: si hay URL y no ha fallado, pintamos <img> */}
         {artwork.imageUrl && !imgError ? (
           <img
             src={artwork.imageUrl}
             alt={artwork.title}
             className="art-card__image"
-            // loading="lazy" retrasa la descarga hasta que la tarjeta entra en el viewport
             loading="lazy"
-            // Si la imagen falla en runtime, activamos el estado de error
             onError={() => setImgError(true)}
           />
         ) : (
-          /* Placeholder de sustitución */
           <div className="art-card__placeholder">
             <span>Sin imagen digitalizada</span>
           </div>
@@ -47,6 +56,7 @@ export const ArtworkCard: React.FC<ArtworkCardProps> = ({ artwork }) => {
 
         <div className="art-card__footer">
           <span className="art-card__date">{artwork.date}</span>
+          {onSelect && <span className="art-card__cta">Ver ficha →</span>}
         </div>
       </div>
     </article>

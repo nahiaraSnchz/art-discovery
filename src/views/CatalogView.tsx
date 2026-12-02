@@ -5,6 +5,7 @@
  */
 
 import { useEffect, useState } from 'react';
+import type { Artwork } from '@/types/artwork';
 import { fetchCatalog, type CatalogPage, type CatalogSort } from '@/services/artService';
 import { useCatalogBounds } from '@/hooks/useCatalogBounds';
 import { useDebounce } from '@/hooks/useDebounce';
@@ -20,6 +21,7 @@ import { SearchBar } from '@/components/SearchBar';
 import { SortSelect } from '@/components/SortSelect';
 import { YearRangeSlider } from '@/components/YearRangeSlider';
 import { ArtworkCard } from '@/components/ArtworkCard';
+import { ArtworkDetailModal } from '@/components/ArtworkDetailModal';
 import { Pagination } from '@/components/Pagination';
 
 const PAGE_SIZE = 12;
@@ -41,6 +43,7 @@ export function CatalogView() {
   const [sort, setSort] = useState<CatalogSort>('relevance');
   const [preference, setPreference] = useState<FilterPreference | null>(null);
   const [catalogResult, setCatalogResult] = useState<CatalogResult | null>(null);
+  const [selectedArtwork, setSelectedArtwork] = useState<Artwork | null>(null);
 
   const debouncedQuery = useDebounce(searchTerm.trim(), 450);
   const { bounds, ready: boundsReady } = useCatalogBounds(debouncedQuery);
@@ -154,7 +157,7 @@ export function CatalogView() {
         <>
           <div className={`art-grid ${loading ? 'art-grid--stale' : ''}`} aria-busy={loading}>
             {artworks.map((art) => (
-              <ArtworkCard key={art.id} artwork={art} />
+              <ArtworkCard key={art.id} artwork={art} onSelect={setSelectedArtwork} />
             ))}
           </div>
 
@@ -165,6 +168,10 @@ export function CatalogView() {
             onPageChange={goToPage}
           />
         </>
+      )}
+
+      {selectedArtwork && (
+        <ArtworkDetailModal artwork={selectedArtwork} onClose={() => setSelectedArtwork(null)} />
       )}
     </section>
   );

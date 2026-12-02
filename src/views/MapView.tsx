@@ -6,6 +6,7 @@
  */
 
 import { useEffect, useState } from 'react';
+import type { Artwork } from '@/types/artwork';
 import {
   fetchCatalog,
   fetchOriginCounts,
@@ -25,6 +26,7 @@ import {
 import { YearRangeSlider } from '@/components/YearRangeSlider';
 import { WorldMap } from '@/components/WorldMap';
 import { OriginArtworksPanel } from '@/components/OriginArtworksPanel';
+import { ArtworkDetailModal } from '@/components/ArtworkDetailModal';
 
 const DETAIL_PAGE_SIZE = 12;
 
@@ -52,6 +54,7 @@ export function MapView() {
   const [detailPage, setDetailPage] = useState<number>(1);
   const [detailSort, setDetailSort] = useState<CatalogSort>('relevance');
   const [detailResult, setDetailResult] = useState<DetailResult | null>(null);
+  const [selectedArtwork, setSelectedArtwork] = useState<Artwork | null>(null);
 
   const effectiveRange: YearRange | null = bounds
     ? userRange
@@ -204,8 +207,13 @@ export function MapView() {
             setDetailPage(1);
           }}
           onPageChange={setDetailPage}
+          onSelectArtwork={setSelectedArtwork}
           onClose={() => setSelectedCluster(null)}
         />
+      )}
+
+      {selectedArtwork && (
+        <ArtworkDetailModal artwork={selectedArtwork} onClose={() => setSelectedArtwork(null)} />
       )}
     </section>
   );
