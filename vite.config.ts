@@ -13,6 +13,10 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
+  build: {
+    // p5.js (~1.1 MB minificado) es una dependencia imprescindible del mapa y no se puede trocear.
+    chunkSizeWarningLimit: 1700,
+  },
   server: {
     proxy: {
       '/api-artic': {

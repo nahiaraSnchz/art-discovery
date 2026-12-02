@@ -65,12 +65,20 @@ Visualización cartográfica desarrollada con **p5.js** (modo instancia) y **Rea
 - **Constelaciones por región:** Clasificación cromática automática según coordenadas geográficas (Europa, América, Asia, África y Oceanía) conectando cada nodo con sus vecinos cercanos.
 - **Navegación fluida:** Soporte para zoom centrado en el cursor mediante la rueda del ratón (`1x` a `8x`), desplazamiento (_pan_) al arrastrar y restablecimiento de vista con doble clic.
 - **Vista previa enriquecida:** Tarjeta flotante HTML/CSS superpuesta al lienzo que muestra la miniatura de la obra (320 px desde Wikimedia Commons), título, autoría, ubicación y año.
+- **Continentes aislados y sincronizados:** una barra de chips (`RegionFilterBar`) activa/desactiva cada continente; la silueta SVG, la capa climática y los nodos/constelaciones de ese continente desaparecen a la vez, los conteos se recalculan y el panel de obras se cierra si pertenecía al continente oculto.
 - **Capa de datos local:** Normalización de coordenadas WKT (`Point(lng lat)`) y distribución en espiral para evitar solapamientos en una misma ciudad a partir de `src/data/staticArtworks.json`.
 
 ### Estructura relevante
 
-- `src/components/WorldMap.tsx`: Lienzo interactivo en `p5.js`, cámara (zoom/pan) y gestión de la tarjeta flotante.
-- `src/data/worldContinents.ts`: Siluetas vectoriales generalizadas de los continentes.
+- `src/components/WorldMap.tsx`: Composición del mapa (modo/año climático, tooltip) sobre el sketch de `p5.js`.
+- `src/components/worldMap/`: Sketch de p5 (`createWorldMapSketch`) y capas de dibujo (`drawGeography`, `drawConstellation`).
+- `src/components/RegionFilterBar.tsx`, `MapTooltip.tsx`, `ClimateBiomeLegend.tsx`: Componentes presentacionales puros.
+- `src/data/continentRegistry.ts` + `src/data/continents/*.ts`: Registro tipado de continentes (`ContinentDefinition`) con un path SVG aislado por `RegionId` y viewBox común `0 0 360 150` (`x = lng + 180`, `y = 85 - lat`). Los paths se generan con `scripts/generate-continents.mjs` a partir de Natural Earth 1:50m (Europa/Asia separadas por Urales, Cáucaso y Bósforo/Mármara; Sinaí en Asia).
+- `src/utils/mapProjection.ts`: Proyección equirectangular única (lat/lng ↔ viewBox ↔ lienzo) compartida por siluetas, clima y nodos.
+- `src/utils/continentGeometry.ts`: `Path2D` por continente y máscara de continentes activos.
+- `src/utils/climateLayer.ts`: Motor climático (ruido + ráster cacheados, recorte por máscara activa).
+- `src/utils/constellation.ts`, `originClusters.ts`, `mapCamera.ts`: líneas de constelación, hit-testing, clústeres y cámara, todo puro.
+- `src/utils/regionFilter.ts` + `src/hooks/useActiveRegions.ts`: selectores puros y estado único de continentes activos (controlado desde `MapView`).
 - `src/data/mapArtworks.ts`: Parser de coordenadas WKT, filtrado de duplicados y generación de URLs de miniaturas.
 - `src/data/staticArtworks.json`: Conjunto de datos estático extraído de Wikidata Query Service.
 

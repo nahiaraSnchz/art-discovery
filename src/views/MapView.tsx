@@ -5,7 +5,7 @@
  * @module views/MapView
  */
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   fetchCatalog,
   fetchOriginCounts,
@@ -13,7 +13,14 @@ import {
   type CatalogSort,
 } from '@/services/artService';
 import { aggregateOriginBuckets, type AggregatedOrigin } from '@/data/placeCoordinates';
+import type { ActiveRegions } from '@/types/map';
 import type { OriginCluster } from '@/utils/originClusters';
+import {
+  countArtworksByRegion,
+  filterOriginsByRegions,
+  summarizeOrigins,
+} from '@/utils/regionFilter';
+import { useActiveRegions } from '@/hooks/useActiveRegions';
 import { useCatalogBounds } from '@/hooks/useCatalogBounds';
 import { useDebounce } from '@/hooks/useDebounce';
 import {
@@ -23,15 +30,16 @@ import {
   type YearRange,
 } from '@/utils/yearRange';
 import { YearRangeSlider } from '@/components/YearRangeSlider';
+import { RegionFilterBar } from '@/components/RegionFilterBar';
 import { WorldMap } from '@/components/WorldMap';
 import { OriginArtworksPanel } from '@/components/OriginArtworksPanel';
 
 const DETAIL_PAGE_SIZE = 12;
+const NO_ORIGINS: ReadonlyArray<AggregatedOrigin> = [];
 
 interface AggregationResult {
   key: string;
   origins: AggregatedOrigin[];
-  mappedArtworks: number;
   totalInRange: number;
   error?: string;
 }
@@ -52,6 +60,14 @@ export function MapView() {
   const [detailPage, setDetailPage] = useState<number>(1);
   const [detailSort, setDetailSort] = useState<CatalogSort>('relevance');
   const [detailResult, setDetailResult] = useState<DetailResult | null>(null);
+
+  // Si el nodo abierto pertenece a un continente que se desactiva, se cierra el panel.
+  const handleActiveRegionsChange = useCallback((next: ActiveRegions) => {
+    setSelectedCluster((current) => (current && !next.has(current.region) ? null : current));
+    setDetailPage(1);
+  }, []);
+  const { activeRegions, toggleRegion, showAll, hideAll } =
+    useActiveRegions(handleActiveRegionsChange);
 
   const effectiveRange: YearRange | null = bounds
     ? userRange
@@ -79,15 +95,14 @@ export function MapView() {
     fetchOriginCounts(yearRange, controller.signal)
       .then(({ buckets, totalInRange }) => {
         if (controller.signal.aborted) return;
-        const { origins, mappedArtworks } = aggregateOriginBuckets(buckets);
-        setAggResult({ key: rangeKey, origins, mappedArtworks, totalInRange });
+        const { origins } = aggregateOriginBuckets(buckets);
+        setAggResult({ key: rangeKey, origins, totalInRange });
       })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return;
         setAggResult({
           key: rangeKey,
           origins: [],
-          mappedArtworks: 0,
           totalInRange: 0,
           error: err instanceof Error ? err.message : 'Error al cargar los orígenes del mapa',
         });
@@ -156,11 +171,19 @@ export function MapView() {
     setDetailPage(1);
   };
 
-  const origins = aggResult?.origins ?? [];
-  const mappedArtworks = aggResult?.mappedArtworks ?? 0;
+  const allOrigins = aggResult?.origins ?? NO_ORIGINS;
+  const visibleOrigins = useMemo(
+    () => filterOriginsByRegions(allOrigins, activeRegions),
+    [allOrigins, activeRegions]
+  );
+  const artworkCountsByRegion = useMemo(() => countArtworksByRegion(allOrigins), [allOrigins]);
+  const { mappedArtworks, originCount } = useMemo(
+    () => summarizeOrigins(visibleOrigins),
+    [visibleOrigins]
+  );
   const resultLabel = aggLoading
     ? 'Actualizando…'
-    : `${mappedArtworks.toLocaleString('es-ES')} obras en ${origins.length} orígenes`;
+    : `${mappedArtworks.toLocaleString('es-ES')} obras en ${originCount} orígenes`;
 
   return (
     <section aria-label="Mapa mundi de obras artísticas">
@@ -174,6 +197,14 @@ export function MapView() {
         />
       )}
 
+      <RegionFilterBar
+        activeRegions={activeRegions}
+        artworkCounts={artworkCountsByRegion}
+        onToggle={toggleRegion}
+        onShowAll={showAll}
+        onHideAll={hideAll}
+      />
+
       {!boundsReady && <div className="state-loading">Calculando periodo del catálogo...</div>}
       {boundsFailed && (
         <div className="state-error">
@@ -183,7 +214,8 @@ export function MapView() {
       {aggResult?.error && !aggLoading && <div className="state-error">{aggResult.error}</div>}
 
       <WorldMap
-        origins={origins}
+        origins={visibleOrigins}
+        activeRegions={activeRegions}
         selectedOriginId={selectedCluster?.id ?? null}
         onSelectCluster={handleSelectCluster}
         yearRange={effectiveRange}

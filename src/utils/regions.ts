@@ -22,6 +22,7 @@ export const REGIONS: Record<RegionId, RegionStyle> = {
   oceania: { id: 'oceania', name: 'Oceanía', rgb: [192, 132, 252] },
 };
 
+/** Regiones en el orden canónico de la interfaz (leyenda, filtros, registro de continentes). */
 export const LEGEND_REGIONS: ReadonlyArray<RegionStyle> = [
   REGIONS.europe,
   REGIONS.americas,
@@ -29,6 +30,9 @@ export const LEGEND_REGIONS: ReadonlyArray<RegionStyle> = [
   REGIONS.africa,
   REGIONS.oceania,
 ];
+
+/** Identificadores de región en orden canónico. */
+export const REGION_IDS: ReadonlyArray<RegionId> = LEGEND_REGIONS.map((region) => region.id);
 
 /** Clasificación geográfica de respaldo a partir de coordenadas (lat, lng). */
 export function inferRegionFromCoords(lat: number, lng: number): RegionId {
